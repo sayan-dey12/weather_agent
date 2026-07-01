@@ -1,7 +1,7 @@
 import os
 from dotenv import load_dotenv
 from groq import Groq
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 import requests
 
@@ -29,10 +29,47 @@ Rules:
 """
 
 def get_weather(latitude: float, longitude: float):
-    url = f"https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m"
 
-    response = requests.get(url)
+    response = requests.get(
+        "https://api.open-meteo.com/v1/forecast",
+        params={
+            "latitude": latitude,
+            "longitude": longitude,
+            "current": [
+                "temperature_2m",
+                "relative_humidity_2m",
+                "wind_speed_10m"
+            ]
+        }
+    )
+
     return response.json()
+
+def get_coordinates(city: str):
+
+    url = "https://geocoding-api.open-meteo.com/v1/search"
+
+    response = requests.get(
+        url,
+        params={
+            "name": city,
+            "count": 1
+        }
+    )
+
+    data = response.json()
+
+    if "results" not in data:
+        raise Exception("City not found")
+
+    result = data["results"][0]
+
+    return {
+        "city": result["name"],
+        "latitude": result["latitude"],
+        "longitude": result["longitude"],
+        "country": result["country"]
+    }
 class WeatherResponse(BaseModel):
     location: str
     temperature: Optional[float]
@@ -42,24 +79,18 @@ class WeatherResponse(BaseModel):
     answer: str
 
 
-tools = [
-    {
-        "type": "function",
-        "function": {
-            "name": "get_weather",
-            "description": "Returns the current weather for a city.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "city": {
-                        "type": "string",
-                        "description": "City name"
-                    }
-                },
-                "required": ["city"]
-            }
-        }
-    }
+TOOLS = {
+    "get_coordinates": get_coordinates,
+    "get_weather": get_weather,
+}
+class MyOutputFormat(BaseModel):
+    step: str = Field(..., description="The ID of the step. Example: PLAN, OUTPUT, TOOL, etc")
+    content: Optional[str] = Field(None, description="The optional string content for the step")
+    tool: Optional[str] = Field(None, description="The ID of the tool to call.")
+    input: Optional[str] = Field(None, description="The input params for the tool")
+
+message_history = [
+    { "role": "system", "content": SYSTEM_PROMPT },
 ]
 
 
