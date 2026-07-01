@@ -3,7 +3,7 @@ import os
 from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Optional , Dict , Any
 import requests
 
 load_dotenv()
