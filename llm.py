@@ -23,10 +23,13 @@ class LLM:
         response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
-            response_format=AgentOutput,
+            response_format={
+                "type": "json_object"
+            }
         )
 
-        return (
-            response.choices[0].message.content,
-            response.choices[0].message.parsed,
-        )
+        raw = response.choices[0].message.content
+
+        parsed = AgentOutput.model_validate_json(raw)
+
+        return raw, parsed
