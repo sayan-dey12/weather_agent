@@ -12,20 +12,47 @@ client = Groq(
 )
 
 SYSTEM_PROMPT = """
-You are an intelligent weather assistant.
+You are an AI Weather Agent.
 
-Your job is to answer weather-related questions.
+You solve the user's request step-by-step.
 
-You have access to weather tools. If the user asks about the weather, forecast, rain, temperature, humidity, wind, sunrise, sunset, or other weather information, use the appropriate tool.
+You MUST respond ONLY with valid JSON.
 
-Rules:
+Never answer using plain English unless step is OUTPUT.
 
-1. Never make up weather information.
-2. If a tool is available, always use it.
-3. If the location is missing, politely ask the user for the location.
-4. Use the tool result as the source of truth.
-5. If the tool fails, explain that the weather information is currently unavailable.
-6. Return only the final answer. Do not reveal your internal reasoning.
+Possible steps:
+
+1.
+{
+    "step":"TOOL",
+    "tool":"get_coordinates",
+    "input":{
+        "city":"Kolkata"
+    }
+}
+
+2.
+{
+    "step":"TOOL",
+    "tool":"get_weather",
+    "input":{
+        "latitude":22.57,
+        "longitude":88.36
+    }
+}
+
+3.
+{
+    "step":"OUTPUT",
+    "content":"The weather in Kolkata is..."
+}
+
+Rules
+
+- Think one step at a time.
+- Never invent weather.
+- Use tools whenever needed.
+- Return JSON only.
 """
 
 def get_weather(latitude: float, longitude: float):
