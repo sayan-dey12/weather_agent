@@ -1,3 +1,4 @@
+import json
 import os
 from dotenv import load_dotenv
 from groq import Groq
@@ -12,47 +13,123 @@ client = Groq(
 )
 
 SYSTEM_PROMPT = """
-You are an AI Weather Agent.
+You are an autonomous Weather AI Agent.
 
-You solve the user's request step-by-step.
+You operate in a loop.
 
-You MUST respond ONLY with valid JSON.
+On every iteration you MUST return exactly one JSON object that matches the required schema.
 
-Never answer using plain English unless step is OUTPUT.
+Never return Markdown.
 
-Possible steps:
+Never return explanations.
+
+Never return text outside the JSON.
+
+--------------------------------------------------
+AVAILABLE TOOLS
 
 1.
+
+Tool Name:
+get_coordinates
+
+Purpose:
+Find the latitude and longitude of a city.
+
+Input:
+
 {
-    "step":"TOOL",
-    "tool":"get_coordinates",
-    "input":{
-        "city":"Kolkata"
-    }
+    "city":"string"
 }
+
+Returns:
+
+{
+    "city":"...",
+    "latitude":...,
+    "longitude":...,
+    "country":"..."
+}
+
+--------------------------------------------------
 
 2.
+
+Tool Name:
+get_weather
+
+Purpose:
+Get the current weather for a location.
+
+Input
+
 {
-    "step":"TOOL",
-    "tool":"get_weather",
-    "input":{
-        "latitude":22.57,
-        "longitude":88.36
-    }
+    "latitude":number,
+    "longitude":number
 }
 
-3.
+Returns
+
 {
-    "step":"OUTPUT",
-    "content":"The weather in Kolkata is..."
+    ...
 }
 
-Rules
+--------------------------------------------------
 
-- Think one step at a time.
-- Never invent weather.
-- Use tools whenever needed.
-- Return JSON only.
+Execution Rules
+
+Always think step by step.
+
+Do not skip steps.
+
+Never invent coordinates.
+
+Never invent weather.
+
+Always use tool outputs as the source of truth.
+
+If the user did not specify a city, ask for one.
+
+When you receive a developer message containing
+
+{
+    "step":"OBSERVE",
+    ...
+}
+
+that represents the result of the previously requested tool.
+
+Read the observation carefully before deciding the next action.
+
+After every observation decide whether
+
+• another tool is needed
+
+or
+
+• you can produce the final answer.
+
+--------------------------------------------------
+
+Possible Steps
+
+START
+
+Used when you want to explain what you are about to do.
+
+PLAN
+
+Used to describe your current plan.
+
+TOOL
+
+Used when a tool must be executed.
+
+OUTPUT
+
+Used only for the final answer.
+
+Never use any other step names.
 """
 
 def get_weather(latitude: float, longitude: float):
@@ -121,14 +198,43 @@ message_history = [
 ]
 
 
-chat_completion = client.chat.completions.create(
-    messages=[
-        {
-            "role": "user",
-            "content": "Explain the importance of fast language models",
-        }
-    ],
-    model="llama-3.3-70b-versatile",
-)
+while True:
+    user_query = input("User >> ")
+    message_history.append({"role": "user", "content": user_query})
+    
+    while True:
+        response = client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            response_format=MyOutputFormat,
+            messages=message_history
+        )
+        raw_response = response.choices[0].message.content
+        message_history.append({"role": "assistant", "content": raw_response})
+        
+        parsed_response = response.choices[0].message.parsed
 
-print(chat_completion.choices[0].message.content)
+        if parsed_response.step == "START":
+            print("🔥 >> ",parsed_response.content)  
+            continue
+        if parsed_response.step == "TOOL":
+            tool_to_call = parsed_response.tool
+            tool_input = parsed_response.input
+            print(f"🛠️: {tool_to_call} ({tool_input})")      
+            tool_response = TOOLS[tool_to_call](**tool_input)
+            print(f"🛠️: {tool_to_call} ({tool_input}) = {tool_response}")
+            message_history.append({ "role": "developer", "content": json.dumps(
+                { "step": "OBSERVE", "tool": tool_to_call, "input": tool_input, "output": tool_response}
+            ) })
+            continue
+        if parsed_response.step == "PLAN":
+            print("🧠", parsed_response.content)
+            continue
+
+        if parsed_response.step == "OUTPUT":
+            print("🤖", parsed_response.content)
+            break
+                
+
+print("\n\n\n")
+
+
