@@ -1,240 +1,117 @@
 import json
-import os
-from dotenv import load_dotenv
-from groq import Groq
-from pydantic import BaseModel, Field
-from typing import Optional , Dict , Any
-import requests
 
-load_dotenv()
-
-client = Groq(
-    api_key=os.environ.get("GROQ_API_KEY"),
+from llm import LLM
+from prompts import SYSTEM_PROMPT
+from schemas import (
+    AgentStep,
+    Observation,
 )
+from tool_executor import ToolExecutor
 
-SYSTEM_PROMPT = """
-You are an autonomous Weather AI Agent.
 
-You operate in a loop.
+class WeatherAgent:
 
-On every iteration you MUST return exactly one JSON object that matches the required schema.
+    MAX_ITERATIONS = 10
 
-Never return Markdown.
+    def __init__(self):
 
-Never return explanations.
+        self.llm = LLM()
 
-Never return text outside the JSON.
+        self.executor = ToolExecutor()
 
---------------------------------------------------
-AVAILABLE TOOLS
+        self.messages = [
+            {
+                "role": "system",
+                "content": SYSTEM_PROMPT,
+            }
+        ]
 
-1.
+    def chat(self, user_message: str):
 
-Tool Name:
-get_coordinates
-
-Purpose:
-Find the latitude and longitude of a city.
-
-Input:
-
-{
-    "city":"string"
-}
-
-Returns:
-
-{
-    "city":"...",
-    "latitude":...,
-    "longitude":...,
-    "country":"..."
-}
-
---------------------------------------------------
-
-2.
-
-Tool Name:
-get_weather
-
-Purpose:
-Get the current weather for a location.
-
-Input
-
-{
-    "latitude":number,
-    "longitude":number
-}
-
-Returns
-
-{
-    ...
-}
-
---------------------------------------------------
-
-Execution Rules
-
-Always think step by step.
-
-Do not skip steps.
-
-Never invent coordinates.
-
-Never invent weather.
-
-Always use tool outputs as the source of truth.
-
-If the user did not specify a city, ask for one.
-
-When you receive a developer message containing
-
-{
-    "step":"OBSERVE",
-    ...
-}
-
-that represents the result of the previously requested tool.
-
-Read the observation carefully before deciding the next action.
-
-After every observation decide whether
-
-• another tool is needed
-
-or
-
-• you can produce the final answer.
-
---------------------------------------------------
-
-Possible Steps
-
-START
-
-Used when you want to explain what you are about to do.
-
-PLAN
-
-Used to describe your current plan.
-
-TOOL
-
-Used when a tool must be executed.
-
-OUTPUT
-
-Used only for the final answer.
-
-Never use any other step names.
-"""
-
-def get_weather(latitude: float, longitude: float):
-
-    response = requests.get(
-        "https://api.open-meteo.com/v1/forecast",
-        params={
-            "latitude": latitude,
-            "longitude": longitude,
-            "current": [
-                "temperature_2m",
-                "relative_humidity_2m",
-                "wind_speed_10m"
-            ]
-        }
-    )
-
-    return response.json()
-
-def get_coordinates(city: str):
-
-    url = "https://geocoding-api.open-meteo.com/v1/search"
-
-    response = requests.get(
-        url,
-        params={
-            "name": city,
-            "count": 1
-        }
-    )
-
-    data = response.json()
-
-    if "results" not in data:
-        raise Exception("City not found")
-
-    result = data["results"][0]
-
-    return {
-        "city": result["name"],
-        "latitude": result["latitude"],
-        "longitude": result["longitude"],
-        "country": result["country"]
-    }
-class WeatherResponse(BaseModel):
-    location: str
-    temperature: Optional[float]
-    condition: Optional[str]
-    humidity: Optional[int]
-    wind_speed: Optional[float]
-    answer: str
-
-
-TOOLS = {
-    "get_coordinates": get_coordinates,
-    "get_weather": get_weather,
-}
-class MyOutputFormat(BaseModel):
-    step: str = Field(..., description="The ID of the step. Example: PLAN, OUTPUT, TOOL, etc")
-    content: Optional[str] = Field(None, description="The optional string content for the step")
-    tool: Optional[str] = Field(None, description="The ID of the tool to call.")
-    input: Optional[str] = Field(None, description="The input params for the tool")
-
-message_history = [
-    { "role": "system", "content": SYSTEM_PROMPT },
-]
-
-
-while True:
-    user_query = input("User >> ")
-    message_history.append({"role": "user", "content": user_query})
-    
-    while True:
-        response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            response_format=MyOutputFormat,
-            messages=message_history
+        self.messages.append(
+            {
+                "role": "user",
+                "content": user_message,
+            }
         )
-        raw_response = response.choices[0].message.content
-        message_history.append({"role": "assistant", "content": raw_response})
-        
-        parsed_response = response.choices[0].message.parsed
 
-        if parsed_response.step == "START":
-            print("🔥 >> ",parsed_response.content)  
-            continue
-        if parsed_response.step == "TOOL":
-            tool_to_call = parsed_response.tool
-            tool_input = parsed_response.input
-            print(f"🛠️: {tool_to_call} ({tool_input})")      
-            tool_response = TOOLS[tool_to_call](**tool_input)
-            print(f"🛠️: {tool_to_call} ({tool_input}) = {tool_response}")
-            message_history.append({ "role": "developer", "content": json.dumps(
-                { "step": "OBSERVE", "tool": tool_to_call, "input": tool_input, "output": tool_response}
-            ) })
-            continue
-        if parsed_response.step == "PLAN":
-            print("🧠", parsed_response.content)
-            continue
+        for iteration in range(self.MAX_ITERATIONS):
 
-        if parsed_response.step == "OUTPUT":
-            print("🤖", parsed_response.content)
-            break
-                
+            raw, parsed = self.llm.generate(
+                self.messages
+            )
 
-print("\n\n\n")
+            self.messages.append(
+                {
+                    "role": "assistant",
+                    "content": raw,
+                }
+            )
 
+            print()
 
+            print("=" * 60)
+
+            print(parsed)
+
+            print("=" * 60)
+
+            if parsed.step == AgentStep.PLAN:
+
+                print("🧠", parsed.content)
+
+                continue
+
+            if parsed.step == AgentStep.TOOL:
+
+                self._execute_tool(parsed)
+
+                continue
+
+            if parsed.step == AgentStep.OUTPUT:
+
+                return parsed.content
+
+        raise RuntimeError(
+            "Maximum iterations exceeded."
+        )
+
+    def _execute_tool(self, parsed):
+
+        tool_name = parsed.tool
+
+        tool_input = parsed.input
+
+        print()
+
+        print(f"🛠 Calling {tool_name}")
+
+        print(tool_input)
+
+        try:
+
+            result = self.executor.execute(
+                tool_name,
+                tool_input,
+            )
+
+        except Exception as e:
+
+            result = {
+                "error": str(e)
+            }
+
+        print(result)
+
+        observation = Observation(
+            tool=tool_name,
+            input=tool_input,
+            output=result,
+        )
+
+        self.messages.append(
+            {
+                "role": "developer",
+                "content": observation.model_dump_json(),
+            }
+        )
