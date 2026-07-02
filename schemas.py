@@ -5,7 +5,6 @@ from pydantic import BaseModel, Field
 
 
 class AgentStep(str, Enum):
-    PLAN = "PLAN"
     TOOL = "TOOL"
     OUTPUT = "OUTPUT"
 

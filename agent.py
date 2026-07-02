@@ -112,6 +112,24 @@ class WeatherAgent:
         self.messages.append(
             {
                 "role": "developer",
-                "content": observation.model_dump_json(),
-            }
+                "content": f"""
+                    Tool execution completed.
+
+                    Tool:
+                    {tool_name}
+
+                    Input:
+
+                    {json.dumps(tool_input, indent=2)}
+
+                    Result:
+
+                    {json.dumps(result, indent=2)}
+
+                    If the result contains everything needed,
+                    DO NOT call this tool again.
+
+                    Continue to the next required step.
+                    """
+                        }
         )
