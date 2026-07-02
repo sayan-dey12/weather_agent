@@ -13,10 +13,6 @@ client = Groq(
     api_key=os.environ.get("GROQ_API_KEY"),
 )
 
-def run_command(cmd: str):
-    result = os.system(cmd)
-    return result
-
 
 def get_weather(city: str):
     url = f"https://wttr.in/{city.lower()}?format=%C+%t"
@@ -29,7 +25,6 @@ def get_weather(city: str):
 
 available_tools = {
     "get_weather": get_weather,
-    "run_command": run_command
 }
 
 
@@ -101,12 +96,13 @@ while True:
             response_format={"type": "json_object"}, 
             messages=message_history
         )
-        
+        #print("\n\nresponse:", response)
         raw_result = response.choices[0].message.content
+        #print("\n\nraw_result:", raw_result)
         message_history.append({"role": "assistant", "content": raw_result})
         
         parsed_result = MyOutputFormat.model_validate_json(raw_result)
-
+        #print("\n\nparsed_result:", parsed_result)
         if parsed_result.step == "START":
             print("🔥", parsed_result.content)
             continue
